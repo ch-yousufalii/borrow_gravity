@@ -58,3 +58,21 @@ Thumbs.db
 desktop.ini
 *.swp
 *~
+
+# Dev screenshots / captures (not game assets)
+/[Cc]aptures/
+/[Ss]creenshots/
+/*.png
+
+# Local tool / agent folders and secrets
+.aws/
+.codex/
+.agents/
+.claude/
+.env
+.env.*
+*.pem
+*.key
+
+# Root documents
+/*.pdf
