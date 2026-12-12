@@ -181,6 +181,7 @@ namespace BorrowGravity
             {
                 if (!Shows(p)) continue;
                 if (Vector2.Distance(pos, jumps[p].center) < BR * 1.2f) return true;
+                if (Chapter2.Ch2Station.Instance != null) continue;
                 if (Vector2.Distance(pos, powers[p].center) < BR * 1.2f) return true;
                 if (GameFlow.Solo && Vector2.Distance(pos, powers2[p].center) < BR * 1.2f) return true;
             }
@@ -252,6 +253,7 @@ namespace BorrowGravity
         void OnGUI()
         {
             if (!Visible) return;
+            if (Chapter2.Ch2Station.Instance != null && Chapter2.Ch2Station.Instance.OwnsInput) return;
             var sm = StageManager.Instance;
             if (sm != null && sm.State != StageState.Playing) return;
             UIKit.Begin();
@@ -283,8 +285,11 @@ namespace BorrowGravity
                 if (!GameFlow.Solo)
                     MenuStyle.Text(new Rect(st.home.x - 70, st.home.y + SR + 6, 140, 14), "PLAYER " + GameFlow.Letter(p), UIKit.Face.Heavy, 9, MenuStyle.W50, 0.3f);
                 DrawButton(jumps[p], "JUMP");
-                DrawButton(powers[p], GameFlow.HasGravity(p) ? "GRAVITY" : "FREEZE");
-                if (GameFlow.Solo) DrawButton(powers2[p], "FREEZE");
+                if (Chapter2.Ch2Station.Instance == null)
+                {
+                    DrawButton(powers[p], GameFlow.HasGravity(p) ? "GRAVITY" : "FREEZE");
+                    if (GameFlow.Solo) DrawButton(powers2[p], "FREEZE");
+                }
             }
         }
 
@@ -302,7 +307,7 @@ namespace BorrowGravity
         {
             var rect = new Rect(b.center.x - BR, b.center.y - BR, BR * 2f, BR * 2f);
             MenuStyle.Tile(rect, label == "FREEZE" ? 2 : 1, primary: label == "JUMP", lit: b.held, bright: b.held);
-            MenuStyle.Text(rect, label, UIKit.Face.Heavy, Mathf.RoundToInt(Mathf.Clamp(13f * ControlSettings.ButtonSize, 11f, 18f)), 1f, 0.15f);
+            MenuStyle.Text(rect, label, UIKit.Face.Display, Mathf.RoundToInt(Mathf.Clamp(15f * ControlSettings.ButtonSize, 12f, 20f)), MenuStyle.Ink, 0f, TextAnchor.MiddleCenter, -2f);
         }
     }
 }

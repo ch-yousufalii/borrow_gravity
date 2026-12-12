@@ -22,6 +22,8 @@ namespace BorrowGravity
         public bool isFinalStage;
         public float holdToResetSeconds = 1f;
         public bool playAmbience = true;
+        public bool showMissionBanner = true;
+        public UnityEngine.InputSystem.Key checkpointResetKey = UnityEngine.InputSystem.Key.R;
         [Tooltip("Seconds the stage-complete card shows before moving on by itself.")]
         public float autoContinueAfter = 4f;
         [Tooltip("Seconds the stage instructions card shows before the stage starts by itself.")]
@@ -69,7 +71,7 @@ namespace BorrowGravity
         /// <summary>The mission banner shows for a few seconds when a stage starts; nobody moves while it's up.</summary>
         public const float MissionSeconds = 3f;
         float missionUntil;
-        public bool MissionShowing => State == StageState.Playing && Time.unscaledTime < missionUntil;
+        public bool MissionShowing => showMissionBanner && State == StageState.Playing && Time.unscaledTime < missionUntil;
         public float MissionSecondsLeft => Mathf.Max(0f, missionUntil - Time.unscaledTime);
 
         void SetState(StageState s)
@@ -84,6 +86,7 @@ namespace BorrowGravity
 
         void Update()
         {
+            if (Chapter2.Ch2Station.Instance != null && Chapter2.Ch2Station.Instance.OwnsInput) return;
             if (NetSession.IsClient) { ClientUpdate(); return; }
             switch (State)
             {
@@ -99,7 +102,7 @@ namespace BorrowGravity
                         SetState(StageState.Paused);
                         break;
                     }
-                    if (PlayerKeys.Held(UnityEngine.InputSystem.Key.R))
+                    if (PlayerKeys.Held(checkpointResetKey))
                     {
                         ResetHold += Time.deltaTime;
                         if (ResetHold >= holdToResetSeconds) { ResetHold = 0f; ResetToCheckpoint(); }
@@ -142,7 +145,7 @@ namespace BorrowGravity
                 case StageState.Playing:
                     if (PlayerKeys.Pressed(UnityEngine.InputSystem.Key.Escape) || PlayerKeys.Pressed(UnityEngine.InputSystem.Key.P))
                         NetSession.SendAction(NetAction.Pause);
-                    if (PlayerKeys.Held(UnityEngine.InputSystem.Key.R))
+                    if (PlayerKeys.Held(checkpointResetKey))
                     {
                         ResetHold += Time.deltaTime;
                         if (ResetHold >= holdToResetSeconds) { ResetHold = 0f; NetSession.SendAction(NetAction.ResetCheckpoint); }
@@ -234,6 +237,12 @@ namespace BorrowGravity
         /// <summary>Each player back to their own checkpoint; puzzles from the earlier one's section on return to their start state.</summary>
         public void ResetToCheckpoint()
         {
+            if (Chapter2.Ch2Station.Instance != null)
+            {
+                if (players != null) foreach (var p in players) if (p != null) p.Respawn();
+                if (State == StageState.Paused) Resume();
+                return;
+            }
             var earliest = Checkpoint.Earliest; // each player goes back to their own checkpoint
             int section = earliest != null ? earliest.section : 0;
             foreach (var mb in FindObjectsByType<MonoBehaviour>(FindObjectsSortMode.None))

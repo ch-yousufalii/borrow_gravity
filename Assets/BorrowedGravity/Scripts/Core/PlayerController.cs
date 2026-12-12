@@ -80,6 +80,14 @@ namespace BorrowGravity
         public LayerMask groundMask = ~0;
         public float respawnGrace = 1.2f;
 
+        [Header("Solid movement (first-person stages)")]
+        [Tooltip("Sweep the capsule ahead each step and slide along walls instead of pushing into them.")]
+        public bool sweepWalls;
+        [Tooltip("Ledges up to this height are stepped onto while walking (0 = off).")]
+        public float stepHeight;
+        [Tooltip("Keep the feet on stairs and down-slopes instead of skipping off them.")]
+        public bool snapToGround;
+
         public bool InputEnabled { get; set; } = true;
         /// <summary>Set by powers that need the player to stand still (e.g. steering a nullified object).</summary>
         public bool MovementLocked { get; set; }
@@ -274,12 +282,102 @@ namespace BorrowGravity
                 airJumpsLeft--;
                 Sfx.Play(SfxId.Jump, 0.3f, 1.25f);
             }
+            bool jumped = vUp > 0.5f && !IsGrounded;
+            if (sweepWalls) vPlane = SlideAlongWalls(vPlane, up, dt);
+            if (stepHeight > 0f && IsGrounded && !jumped && moveDir.sqrMagnitude > 0.01f) TryStepUp(vPlane, up, dt);
+            if (snapToGround && !IsGrounded && wasGrounded && !jumped && vUp <= 0.01f && jumpBuffer <= 0f)
+            {
+                // walked off a stair edge or down a slope: pull the feet back onto the ground just below
+                float half = col.height * 0.5f - col.radius;
+                Vector3 centre = transform.TransformPoint(col.center);
+                if (Physics.SphereCast(centre, col.radius * 0.9f, -up, out var snap, half + 0.45f, groundMask, QueryTriggerInteraction.Ignore)
+                    && Vector3.Dot(snap.normal, up) > 0.6f && snap.collider.attachedRigidbody != rb)
+                {
+                    float gap = snap.distance - half;
+                    if (gap > 0.02f) { rb.position -= up * Mathf.Min(gap, 0.4f); IsGrounded = true; }
+                }
+            }
+            wasGrounded = IsGrounded;
             rb.linearVelocity = vPlane + up * vUp;
 
             if (moveDir.sqrMagnitude > 0.01f) Facing = moveDir.normalized;
             else Facing = Vector3.ProjectOnPlane(Facing, up).sqrMagnitude > 0.01f ? Vector3.ProjectOnPlane(Facing, up).normalized : right;
             var targetRot = Quaternion.LookRotation(Facing, up);
             rb.MoveRotation(Quaternion.Slerp(rb.rotation, targetRot, 1f - Mathf.Exp(-turnSpeed * dt)));
+        }
+
+        bool wasGrounded;
+        readonly RaycastHit[] sweepHits = new RaycastHit[8];
+        readonly Collider[] overlap = new Collider[8];
+
+        void CapsulePoints(Vector3 offset, float shrink, out Vector3 a, out Vector3 b, out float radius)
+        {
+            Vector3 up = Up;
+            radius = col.radius - shrink;
+            float half = Mathf.Max(0f, col.height * 0.5f - col.radius);
+            Vector3 c = transform.TransformPoint(col.center) + offset;
+            a = c + up * half;
+            b = c - up * half;
+        }
+
+        /// <summary>
+        /// Removes the part of the planar velocity that would drive the capsule into a wall this step
+        /// (two passes so corners work), so walls are never entered and the player slides along them.
+        /// </summary>
+        Vector3 SlideAlongWalls(Vector3 vPlane, Vector3 up, float dt)
+        {
+            for (int pass = 0; pass < 2; pass++)
+            {
+                float dist = vPlane.magnitude * dt;
+                if (dist < 1e-4f) return vPlane;
+                Vector3 dir = vPlane / (dist / dt);
+                // lift the bottom sphere a little so floors and small steps don't count as walls
+                CapsulePoints(up * Mathf.Max(0.06f, stepHeight), 0.02f, out var a, out var b, out float r);
+                int n = Physics.CapsuleCastNonAlloc(a, b, r, dir, sweepHits, dist + 0.06f, groundMask, QueryTriggerInteraction.Ignore);
+                float best = float.MaxValue; Vector3 normal = Vector3.zero;
+                for (int i = 0; i < n; i++)
+                {
+                    var h = sweepHits[i];
+                    if (h.collider == col || h.collider.attachedRigidbody == rb || h.distance <= 0f) continue;
+                    if (h.collider.attachedRigidbody != null && !h.collider.attachedRigidbody.isKinematic) continue; // pushables
+                    if (Vector3.Dot(h.normal, up) > 0.6f) continue; // walkable slope
+                    if (h.distance < best) { best = h.distance; normal = h.normal; }
+                }
+                if (best == float.MaxValue) return vPlane;
+                Vector3 wallN = Vector3.ProjectOnPlane(normal, up).normalized;
+                float into = Vector3.Dot(vPlane, wallN);
+                if (into >= 0f) return vPlane;
+                // keep what takes us up to the wall, drop the rest of the push into it
+                float maxInto = Mathf.Max(0f, best - 0.02f) * Mathf.Max(0f, Vector3.Dot(dir, -wallN)) / dt;
+                Vector3 along = vPlane - wallN * into;
+                vPlane = along - wallN * Mathf.Min(-into, maxInto);
+            }
+            return vPlane;
+        }
+
+        /// <summary>Walking into a ledge no higher than <see cref="stepHeight"/> lifts the player onto it.</summary>
+        void TryStepUp(Vector3 vPlane, Vector3 up, float dt)
+        {
+            if (vPlane.sqrMagnitude < 0.25f) return;
+            Vector3 dir = vPlane.normalized;
+            float reach = col.radius + 0.12f;
+            Vector3 feet = transform.TransformPoint(col.center) - up * (col.height * 0.5f - 0.03f);
+            // something blocks the shins...
+            if (!Physics.Raycast(feet + up * 0.05f, dir, out var low, reach, groundMask, QueryTriggerInteraction.Ignore)) return;
+            if (Vector3.Dot(low.normal, up) > 0.6f || low.collider.attachedRigidbody == rb) return;
+            // ...but nothing at step height, and there is a floor on top of it
+            if (Physics.Raycast(feet + up * (stepHeight + 0.05f), dir, reach + 0.1f, groundMask, QueryTriggerInteraction.Ignore)) return;
+            Vector3 top = feet + up * (stepHeight + 0.05f) + dir * (reach + 0.05f);
+            if (!Physics.Raycast(top, -up, out var floor, stepHeight + 0.05f, groundMask, QueryTriggerInteraction.Ignore)) return;
+            if (Vector3.Dot(floor.normal, up) < 0.6f) return;
+            float rise = Vector3.Dot(floor.point - feet, up);
+            if (rise <= 0.02f || rise > stepHeight) return;
+            // room for the whole capsule up there?
+            CapsulePoints(up * (rise + 0.02f) + dir * 0.1f, 0.03f, out var a, out var b, out float r);
+            int blocked = Physics.OverlapCapsuleNonAlloc(a, b, r, overlap, groundMask, QueryTriggerInteraction.Ignore);
+            for (int i = 0; i < blocked; i++)
+                if (overlap[i] != col && overlap[i].attachedRigidbody != rb) return;
+            rb.position += up * (rise + 0.02f);
         }
 
         Vector3 ComputeCarry()

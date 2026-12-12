@@ -182,8 +182,8 @@ namespace BorrowGravity
                     if (PlayerKeys.Pressed(Key.D) || PlayerKeys.Pressed(Key.RightArrow)) ChangeStage(1);
                     if (PlayerKeys.Pressed(Key.W) || PlayerKeys.Pressed(Key.UpArrow)) ChangeStage(-2);
                     if (PlayerKeys.Pressed(Key.S) || PlayerKeys.Pressed(Key.DownArrow)) ChangeStage(2);
-                    if (Confirm() && CanStart) StartGame();
                 }
+                if (Confirm() && CanStart) StartGame();
                 return;
             }
             if (overlay == Overlay.Quit)
@@ -222,7 +222,7 @@ namespace BorrowGravity
             Sfx.PlayMenu(SfxId.Tick, 0.6f, 1.2f);
         }
 
-        bool CanStart => chapter == 0 && stage < GameFlow.Unlocked;
+        bool CanStart => chapter == 0 ? stage < GameFlow.Unlocked : GameFlow.HasChapterTwo;
 
         void Activate(Row r)
         {
@@ -272,7 +272,7 @@ namespace BorrowGravity
 
             bool menuLive = overlay == Overlay.None;
             DrawTitle(w, h, menuLive);
-            if (!menuLive) UIKit.Fill(screen, new Color(0.02f, 0.06f, 0.12f, 0.58f));
+            if (!menuLive) { MenuStyle.BlurredBackdrop(screen); MenuStyle.Backdrop(screen); }
             if (overlay == Overlay.ChapterMap) DrawChapterMap(w, h);
             else if (overlay == Overlay.Controls) DrawControls(w, h);
             else if (overlay == Overlay.Credits) DrawCredits(w, h);
@@ -284,25 +284,46 @@ namespace BorrowGravity
 
         static readonly string[] MenuLabels = { "Play", "How to Play", "Options", "Credits", "Quit" };
 
+        // Layout from the HTML design (borrow-gravity-all-ui): 1 css px at 720p = 780/720 reference units.
+        bool keyboardFocus;
+        static readonly float[] MenuWidths = { 208f, 208f, 203f, 208f, 196f };
+        static readonly int[] MenuShapes = { 4, 0, 1, 2, 3 }; // primary, cut-a, cut-b, cut-c, cut-d
+
         void DrawTitle(float w, float h, bool live)
         {
-            float width = Mathf.Min(w * 0.83f, 360f);
-            float x = Mathf.Clamp(w * 0.075f, 18f, 118f), top = (h - 565f) * 0.5f;
-            int size = Mathf.RoundToInt(Mathf.Min(86f, width * 0.24f));
-            MenuStyle.Text(new Rect(x, top, width, size), "BORROW", UIKit.Face.Display, size, 1f);
-            MenuStyle.Text(new Rect(x, top + size * 0.86f, width, size), "GRAVITY", UIKit.Face.Display, size, 1f);
-            float y = top + size * 1.86f + 44f;
+            float panelW = Mathf.Clamp(w * 0.27f, 277f, 416f);
+            float x = Mathf.Clamp(w * 0.079f, 20f, 173f);
+            var ev = Event.current;
+            if (ev.type == EventType.KeyDown) keyboardFocus = true;
+            else if (ev.type == EventType.MouseMove || ev.type == EventType.MouseDown) keyboardFocus = false;
+            int size = Mathf.RoundToInt(Mathf.Clamp(w * 0.0487f, 42f, 91f));
+            float headerH = size * 1.79f + 18f + 14f, menuH = 52f + 16f + 4f * 48f + 4f * 10f;
+            float top = (h - (headerH + 51f + menuH)) * 0.5f;
+            var keep = MenuStyle.ShadowAlpha;
+            MenuStyle.ShadowAlpha = 0f;
+            var shadow = new Color(0.03f, 0.086f, 0.157f, 0.63f);
+            float line2 = top + size * 0.96f;
+            foreach (var (word, y) in new[] { ("BORROW", top), ("GRAVITY", line2) })
+            {
+                MenuStyle.Text(new Rect(x, y + size * 0.065f, panelW, size), word, UIKit.Face.Display, size, shadow, -0.06f);
+                MenuStyle.Text(new Rect(x, y, panelW, size), word, UIKit.Face.Display, size, MenuStyle.Ink, -0.06f);
+            }
+            MenuStyle.ShadowAlpha = keep;
+            float tagY = line2 + size * 0.83f + 18f;
+            MenuStyle.Text(new Rect(x, tagY, panelW, 14f), "A 2-PLAYER CO-OP GRAVITY ADVENTURE", UIKit.Face.Heavy, 13, MenuStyle.Muted, 0.12f);
+
+            float by = tagY + 14f + 51f;
             for (int i = 0; i < Rows.Length; i++)
             {
-                float buttonWidth = Mathf.Min(width, i == 0 ? 250f : 222f);
-                var button = new Rect(x + (width - buttonWidth) * 0.5f, y, buttonWidth, i == 0 ? 66f : 54f);
+                float bw = MenuWidths[i], bh = i == 0 ? 52f : 48f;
+                var button = new Rect(x + (panelW - bw) * 0.5f, by, bw, bh);
                 if (live && button.Contains(Event.current.mousePosition) && Event.current.type == EventType.MouseMove) row = i;
-                if (MenuStyle.Button(button, MenuLabels[i], live && row == i, i % 4, primary: i == 0, enabled: live, size: i == 0 ? 23 : 17))
+                if (MenuStyle.Button(button, MenuLabels[i], live && row == i && keyboardFocus, primary: i == 0, enabled: live, size: i == 0 ? 21 : 16, shape: MenuShapes[i]))
                 {
                     row = i;
                     Activate(Rows[i]);
                 }
-                y += i == 0 ? 84f : 64f;
+                by += bh + 10f + (i == 0 ? 16f : 0f);
             }
         }
 
@@ -313,98 +334,126 @@ namespace BorrowGravity
             return r;
         }
 
+        static string StageTitle(int i) { var n = Stages[i].name; int dot = n.IndexOf('·'); return dot >= 0 ? n.Substring(dot + 1).Trim() : n; }
+
+        static readonly Color LevelNumber = new Color(1f, 0.84f, 0.62f), StateText = new Color(0.82f, 0.89f, 0.92f), CurrentOutline = new Color(0.55f, 0.91f, 0.93f);
+
         void DrawChapterMap(float w, float h)
         {
             bool narrow = w < 590f;
             int columns = narrow ? 1 : 2;
-            var r = Modal(w, h, Mathf.Min(w * 0.94f, 760f), narrow ? 665f : 535f);
-            float x = r.x + 24f, inner = r.width - 48f;
-            MenuStyle.Text(new Rect(x, r.y + 22f, inner, 42f), "CHAPTER MAP", UIKit.Face.Display, 31, 1f, align: TextAnchor.MiddleLeft);
-            float tabWidth = (inner - 10f) * 0.5f;
-            if (MenuStyle.Button(new Rect(x, r.y + 78f, tabWidth, 46f), "Chapter 1", primary: chapter == 0)) chapter = 0;
-            if (MenuStyle.Button(new Rect(x + tabWidth + 10f, r.y + 78f, tabWidth, 46f), "Chapter 2", cut: 1, primary: chapter == 1)) chapter = 1;
-            MenuStyle.Text(new Rect(x, r.y + 134f, inner, 19f), chapter == 0 ? "THE SHATTERED ORBIT" : "THE STATION",
-                UIKit.Face.Heavy, 12, 1f, 0.12f, TextAnchor.MiddleLeft);
-            var summary = new Rect(x + 52f, r.y + 166f, inner - 104f, 60f);
+            var r = Modal(w, h, Mathf.Min(w - 26f, 884f), narrow ? 690f : 640f);
+            float pad = 35f, x = r.x + pad, inner = r.width - pad * 2f, y = r.y + pad;
+            MenuStyle.DialogTitle(new Rect(x, y, inner, 46f), "CHAPTER MAP", 45, TextAnchor.MiddleLeft);
+            y += 46f + 19f;
+            float tabWidth = (inner - 11f) * 0.5f;
+            if (MenuStyle.Button(new Rect(x, y, tabWidth, 50f), "Chapter 1", focused: chapter == 0, primary: chapter == 0, size: 19)) chapter = 0;
+            if (MenuStyle.Button(new Rect(x + tabWidth + 11f, y, tabWidth, 50f), "Chapter 2", focused: chapter == 1, cut: 0, primary: chapter == 1, size: 17)) chapter = 1;
+            y += 50f + 18f;
+            MenuStyle.Text(new Rect(x, y, inner, 14f), chapter == 0 ? "THE SHATTERED ORBIT" : "THE STATION", UIKit.Face.Heavy, 12,
+                new Color(0.61f, 0.92f, 0.95f), 0.12f, TextAnchor.MiddleLeft);
+            y += 26f;
             if (chapter == 0)
             {
-                if (MenuStyle.Button(new Rect(x, summary.y + 4f, 44f, 48f), "‹", cut: 3, size: 23)) ChangeStage(-1);
-                if (MenuStyle.Button(new Rect(r.xMax - 68f, summary.y + 4f, 44f, 48f), "›", cut: 1, size: 23)) ChangeStage(1);
-                MenuStyle.Text(new Rect(summary.x, summary.y, summary.width, 25f), Stages[stage].name.ToUpperInvariant(),
-                    UIKit.Face.Display, narrow ? 16 : 21, 1f);
-                MenuStyle.Paragraph(new Rect(summary.x, summary.y + 26f, summary.width, 33f), Stages[stage].hint, UIKit.Face.Body, 14, 0.9f);
+                if (MenuStyle.Button(new Rect(x, y + 8f, 48f, 42f), "‹", cut: 3, size: 22)) ChangeStage(-1);
+                if (MenuStyle.Button(new Rect(x + inner - 48f, y + 8f, 48f, 42f), "›", cut: 1, size: 22)) ChangeStage(1);
+                MenuStyle.Text(new Rect(x, y, inner, 14f), "STAGE", UIKit.Face.Heavy, 12, MenuStyle.Kicker, 0.12f);
+                MenuStyle.Text(new Rect(x, y + 18f, inner, 22f), Stages[stage].name, UIKit.Face.Heavy, 18, new Color(0.89f, 0.94f, 0.96f));
+                MenuStyle.Text(new Rect(x, y + 46f, inner, 20f), Stages[stage].hint, UIKit.Face.Body, 17, MenuStyle.Muted);
+                y += 86f;
 
-                float gap = 8f, routeWidth = (inner - gap * (columns - 1)) / columns;
+                float gap = 9f, routeWidth = (inner - gap * (columns - 1)) / columns, rowH = 56f;
                 for (int i = 0; i < Stages.Length; i++)
                 {
-                    bool unlocked = i < GameFlow.Unlocked;
-                    var tile = new Rect(x + (i % columns) * (routeWidth + gap), r.y + 237f + i / columns * 49f, routeWidth, 43f);
-                    MenuStyle.Tile(tile, i % 4, primary: stage == i && unlocked, lit: stage == i, muted: !unlocked);
-                    var label = new Rect(tile.x + 20f, tile.y, tile.width - 40f, tile.height - 4f);
-                    MenuStyle.Text(label, Stages[i].name.ToUpperInvariant(), UIKit.Face.Heavy, 14, unlocked ? 1f : 0.74f, align: TextAnchor.MiddleLeft);
-                    MenuStyle.Text(label, unlocked ? "" : "LOCKED", UIKit.Face.Heavy, 10, 0.78f, align: TextAnchor.MiddleRight);
+                    bool unlocked = i < GameFlow.Unlocked, current = stage == i;
+                    var tile = new Rect(x + (i % columns) * (routeWidth + gap), y + i / columns * (rowH + 13f), routeWidth, rowH);
+                    bool hover = tile.Contains(Event.current.mousePosition);
+                    MenuStyle.Tile(tile, i % 4, primary: current && unlocked, lit: hover, muted: !unlocked || (!current && false), shapeOverride: current && unlocked ? 4 : i % 4);
+                    var label = new Rect(tile.x + 14f, tile.y - 2f, tile.width - 28f, tile.height - 5f);
+                    MenuStyle.Text(label, (i + 1).ToString("00"), UIKit.Face.Display, 13, LevelNumber, 0f, TextAnchor.MiddleLeft);
+                    MenuStyle.Text(new Rect(label.x + 32f, label.y, label.width - 32f, label.height), StageTitle(i).ToUpperInvariant(), UIKit.Face.Display, 15, MenuStyle.Ink, 0.01f, TextAnchor.MiddleLeft);
+                    MenuStyle.Text(label, unlocked ? "AVAILABLE" : "LOCKED", UIKit.Face.Heavy, 11, StateText, 0.03f, TextAnchor.MiddleRight);
+                    if (current && Event.current.type == EventType.Repaint)
+                        GUI.DrawTexture(new Rect(tile.x - 2f, tile.y - 2f, tile.width + 4f, tile.height + 4f), Texture2D.whiteTexture, ScaleMode.StretchToFill, true, 0f, CurrentOutline, 1f, 0f);
                     if (MenuStyle.Click(tile)) { stage = i; Sfx.PlayMenu(SfxId.Tick, 0.5f); }
                 }
             }
             else
             {
-                MenuStyle.Text(summary, "2 · THE STATION", UIKit.Face.Display, 22, 1f);
-                var chapterStage = new Rect(x, r.y + 237f, inner, 46f);
-                MenuStyle.Button(chapterStage, "The Station · Locked", cut: 2, enabled: false);
+                MenuStyle.Text(new Rect(x, y, inner, 14f), "STAGE", UIKit.Face.Heavy, 12, MenuStyle.Kicker, 0.12f);
+                MenuStyle.Text(new Rect(x, y + 18f, inner, 22f), "1 · The Station", UIKit.Face.Heavy, 18, new Color(0.89f, 0.94f, 0.96f));
+                MenuStyle.Text(new Rect(x, y + 46f, inner, 20f), "Fight through six station zones and recover the missile.", UIKit.Face.Body, 17, MenuStyle.Muted);
+                y += 86f;
+                var chapterStage = new Rect(x, y, (inner - 9f) * 0.5f, 56f);
+                MenuStyle.Tile(chapterStage, 0, primary: GameFlow.HasChapterTwo, muted: !GameFlow.HasChapterTwo, shapeOverride: 4);
+                var label = new Rect(chapterStage.x + 14f, chapterStage.y - 2f, chapterStage.width - 28f, chapterStage.height - 5f);
+                MenuStyle.Text(label, "01", UIKit.Face.Display, 13, LevelNumber, 0f, TextAnchor.MiddleLeft);
+                MenuStyle.Text(new Rect(label.x + 32f, label.y, label.width - 32f, label.height), "THE STATION", UIKit.Face.Display, 15, MenuStyle.Ink, 0.01f, TextAnchor.MiddleLeft);
+                MenuStyle.Text(label, GameFlow.HasChapterTwo ? "AVAILABLE" : "LOCKED", UIKit.Face.Heavy, 11, StateText, 0.03f, TextAnchor.MiddleRight);
             }
             if (!CanStart)
-                MenuStyle.Text(new Rect(x, r.yMax - 90f, inner, 21f), chapter == 0 ? "Complete the preceding stage to unlock this one." : "Chapter 2 is unavailable in this build.",
-                    UIKit.Face.Body, 14, 0.9f);
+                MenuStyle.Text(new Rect(x, r.yMax - pad - 80f, inner, 20f), chapter == 0 ? "Complete the preceding stage to unlock this one." : "Chapter 2 is unavailable in this build.",
+                    UIKit.Face.Body, 16, new Color(0.78f, 0.86f, 0.89f), 0f, TextAnchor.MiddleLeft);
 
-            if (MenuStyle.Button(new Rect(x, r.yMax - 66f, 118f, 45f), "Back", cut: 3)) CloseOverlay();
-            if (MenuStyle.Button(new Rect(r.xMax - 142f, r.yMax - 66f, 118f, 45f), "Start", primary: true, enabled: CanStart)) StartGame();
+            if (MenuStyle.Button(new Rect(x, r.yMax - pad - 44f, 130f, 44f), "Back", cut: 3, size: 17)) CloseOverlay();
+            if (MenuStyle.Button(new Rect(x + inner - 130f, r.yMax - pad - 48f, 130f, 48f), "Start", primary: true, enabled: CanStart, size: 21)) StartGame();
         }
+
 
         void DrawCredits(float w, float h)
         {
-            var r = Modal(w, h, Mathf.Min(w * 0.92f, 440f), 240f);
-            MenuStyle.Text(new Rect(r.x + 26f, r.y + 22f, r.width - 52f, 42f), "CREDITS", UIKit.Face.Display, 33, 1f);
-            MenuStyle.Paragraph(new Rect(r.x + 26f, r.y + 86f, r.width - 52f, 65f), "Borrow Gravity\nGames by Genius", UIKit.Face.Body, 19, 1f);
-            if (MenuStyle.Button(new Rect(r.center.x - 66f, r.yMax - 66f, 132f, 46f), "Back", true, primary: true)) CloseOverlay();
+            var r = Modal(w, h, Mathf.Min(w - 26f, 485f), 250f);
+            float x = r.x + 35f, inner = r.width - 70f;
+            MenuStyle.DialogTitle(new Rect(x, r.y + 35f, inner, 46f), "CREDITS", 45, TextAnchor.MiddleLeft);
+            MenuStyle.Text(new Rect(x, r.y + 96f, inner, 24f), "Borrow Gravity", UIKit.Face.Body, 17, MenuStyle.Muted, 0f, TextAnchor.MiddleLeft);
+            MenuStyle.Text(new Rect(x, r.y + 122f, inner, 24f), "Games by Genius", UIKit.Face.Body, 17, MenuStyle.Muted, 0f, TextAnchor.MiddleLeft);
+            if (MenuStyle.Button(new Rect(x, r.yMax - 35f - 52f, 208f, 52f), "Back", true, primary: true, size: 21)) CloseOverlay();
         }
 
         void DrawControls(float w, float h)
         {
-            var r = Modal(w, h, Mathf.Min(w * 0.92f, 640f), 466f);
-            float x = r.x + 28f, inner = r.width - 56f;
-            MenuStyle.Text(new Rect(x, r.y + 20f, inner, 45f), "HOW TO PLAY", UIKit.Face.Display, 33, 1f, align: TextAnchor.MiddleLeft);
-            MenuStyle.Paragraph(new Rect(x, r.y + 76f, inner, 48f),
-                "You control one astronaut with both powers. Cross floating platforms and use checkpoints along the route.", UIKit.Face.Body, 16, 1f, TextAnchor.UpperLeft);
-            DrawGuideTip(x, r.y + 130f, inner, "CHANGE GRAVITY", "Near a marked zone, use Gravity to cycle its available directions and open a route.");
-            DrawGuideTip(x, r.y + 194f, inner, "FREEZE AND STEER", "Face a marked object and tap Freeze to stop it falling. Hold the power and move to steer it.");
-            DrawGuideTip(x, r.y + 258f, inner, "KEYBOARD", "Move with WASD or the arrow keys. Space jumps, E changes gravity, and Q freezes objects. Hold Q and move to steer.");
-            DrawGuideTip(x, r.y + 322f, inner, "TOUCH", "Move with the joystick or arrows, then tap Jump, Gravity or Freeze. Hold Freeze and move to steer.");
-            if (MenuStyle.Button(new Rect(x, r.yMax - 65f, 120f, 44f), "Back", true, primary: true)) CloseOverlay();
+            var r = Modal(w, h, Mathf.Min(w - 26f, 659f), 624f);
+            float x = r.x + 35f, inner = r.width - 70f, y = r.y + 35f;
+            MenuStyle.DialogTitle(new Rect(x, y, inner, 46f), "HOW TO PLAY", 45, TextAnchor.MiddleLeft);
+            y += 54f;
+            y = GuideText(x, y, inner, null, "Cross floating platforms, reach checkpoints, and combine both powers to clear the route.");
+            y = GuideText(x, y + 14f, inner, "A · Change gravity", "Gravity decides which way things fall. Near a marked zone, use Gravity to cycle that zone’s available directions and open a route.");
+            y = GuideText(x, y + 14f, inner, "B · Freeze objects", "Face a marked object and tap Freeze to stop it falling. Hold the power and move to steer objects that can be steered.");
+            y = GuideText(x, y + 14f, inner, "Keyboard", "WASD to move, mouse to look, Space to jump. E changes gravity and Q freezes. Esc pauses.");
+            GuideText(x, y + 14f, inner, "Touch", "Use the joystick to move, drag to look, and tap Jump. Use Gravity or Freeze for your power.");
+            if (MenuStyle.Button(new Rect(x, r.yMax - 35f - 52f, 208f, 52f), "Back", true, primary: true, size: 21)) CloseOverlay();
         }
 
-        static void DrawGuideTip(float x, float y, float width, string title, string text)
+        static float GuideText(float x, float y, float width, string title, string text)
         {
-            MenuStyle.Text(new Rect(x, y, width, 18f), title, UIKit.Face.Display, 14, 1f, 0.04f, TextAnchor.MiddleLeft);
-            MenuStyle.Paragraph(new Rect(x, y + 22f, width, 42f), text, UIKit.Face.Body, 14, 0.92f, TextAnchor.UpperLeft);
+            if (title != null)
+            {
+                MenuStyle.Text(new Rect(x, y, width, 22f), title, UIKit.Face.Heavy, 17, MenuStyle.Ink, 0f, TextAnchor.MiddleLeft);
+                y += 25f;
+            }
+            var st = UIKit.Style(UIKit.Face.Body, 17, MenuStyle.Muted, TextAnchor.UpperLeft, true);
+            float hgt = st.CalcHeight(new GUIContent(text), width) * 1.08f;
+            UIKit.Label(new Rect(x, y, width, hgt), text, st);
+            return y + hgt;
         }
 
         void DrawQuit(float w, float h)
         {
-            var r = Modal(w, h, Mathf.Min(w * 0.92f, 600f), 170f);
-            float x = r.x + 26f, inner = r.width - 52f;
-            MenuStyle.Text(new Rect(x, r.y + 26f, inner, 22f), "QUIT GAME?", UIKit.Face.Display, 29, 1f, 0.02f, TextAnchor.UpperLeft);
-            MenuStyle.Text(new Rect(x, r.y + 26f + 22f + 16f, inner, 18f), "End the current game session?", UIKit.Face.Body, 14, MenuStyle.W50, 0f, TextAnchor.UpperLeft);
-            var quit = new Rect(r.xMax - 26f - 96f, r.yMax - 26f - 34f, 96f, 34f);
-            var stay = new Rect(quit.x - 10f - 96f, quit.y, 96f, 34f);
-            if (MenuStyle.Button(stay, "Stay", !quitSelected, 3)) CloseOverlay();
-            if (MenuStyle.Button(quit, "Quit", quitSelected, primary: true)) Quit();
+            var r = Modal(w, h, Mathf.Min(w - 26f, 485f), 228f);
+            float x = r.x + 35f, inner = r.width - 70f;
+            MenuStyle.DialogTitle(new Rect(x, r.y + 35f, inner, 46f), "QUIT GAME?", 45, TextAnchor.MiddleLeft);
+            MenuStyle.Text(new Rect(x, r.y + 96f, inner, 22f), "This will close Borrow Gravity.", UIKit.Face.Body, 17, MenuStyle.Muted, 0f, TextAnchor.MiddleLeft);
+            var stay = new Rect(x, r.yMax - 35f - 52f, 130f, 48f);
+            var quit = new Rect(x + inner - 130f, r.yMax - 35f - 52f, 130f, 52f);
+            if (MenuStyle.Button(stay, "Stay", !quitSelected, 3, size: 17)) CloseOverlay();
+            if (MenuStyle.Button(quit, "Quit", quitSelected, primary: true, size: 21)) Quit();
         }
 
         void DrawLaunch(float w, float h)
         {
             float cy = h * 0.5f - 50f;
             MenuStyle.Text(new Rect(0, cy, w, 12f), "LAUNCHING", UIKit.Face.Heavy, 10, MenuStyle.W50, 0.3f, TextAnchor.UpperCenter);
-            MenuStyle.Text(new Rect(0, cy + 18f, w, 36f), Stages[stage].name.ToUpperInvariant(), UIKit.Face.Display, 28, 1f, 0.12f, TextAnchor.UpperCenter);
+            MenuStyle.Text(new Rect(0, cy + 18f, w, 36f), (chapter == 1 ? "THE STATION" : Stages[stage].name.ToUpperInvariant()), UIKit.Face.Display, 28, 1f, 0.12f, TextAnchor.UpperCenter);
             float bw = Mathf.Min(w * 0.7f, 360f);
             var bar = new Rect((w - bw) * 0.5f, cy + 82f, bw, 3f);
             UIKit.Fill(bar, MenuStyle.White(MenuStyle.W25));
@@ -427,7 +476,8 @@ namespace BorrowGravity
 
         void StartGameNow()
         {
-            if (stage == 0 && cutscene) GameFlow.StartNewGame();
+            if (chapter == 1) GameFlow.StartChapterTwo();
+            else if (stage == 0 && cutscene) GameFlow.StartNewGame();
             else GameFlow.LoadStage(stage + 1);
         }
 
