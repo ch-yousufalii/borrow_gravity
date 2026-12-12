@@ -42,7 +42,7 @@ namespace BorrowGravity.Chapter2.EditorTools
             {
                 mi.animationType = ModelImporterAnimationType.None;
                 mi.importAnimation = false;
-                mi.isReadable = false;
+                mi.isReadable = assetPath.EndsWith("/Ch2_Gameplay_Markers.fbx", System.StringComparison.Ordinal);
                 mi.meshCompression = ModelImporterMeshCompression.Off;
                 mi.importNormals = ModelImporterNormals.Import; // keep the flat-shaded low-poly look
             }

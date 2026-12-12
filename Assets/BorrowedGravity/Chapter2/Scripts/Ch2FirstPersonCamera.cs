@@ -23,15 +23,26 @@ namespace BorrowGravity.Chapter2
         float yaw, pitch;
         Vector3 smoothUp = Vector3.up;
         float recoilPitch;
+        Transform viewmodel;
 
         public float Yaw => yaw;
         public float Pitch => pitch;
 
-        /// <summary>Weapons kick the view up a little.</summary>
-        public void AddRecoil(float degrees) => recoilPitch += degrees;
+        float recoilYaw, landOffset, landVel, bobPhase, shake;
+
+        /// <summary>Weapons kick the view up (and a little sideways); it settles back by itself.</summary>
+        public void AddRecoil(float degrees, float yawDegrees = 0f) { recoilPitch += degrees; recoilYaw += yawDegrees; }
+
+        /// <summary>A heavy landing pushes the eyes down for a moment.</summary>
+        public void AddLand(float metres) => landVel -= metres * 14f;
+
+        /// <summary>Short camera shake, e.g. when hit (0..1).</summary>
+        public void Shake(float amount) => shake = Mathf.Max(shake, amount);
 
         void Start()
         {
+            var gun = GetComponentInChildren<Ch2LaserGun>(true);
+            viewmodel = gun != null ? gun.model : null;
             if (player == null) player = FindAnyObjectByType<PlayerController>();
             if (player != null)
             {
@@ -48,7 +59,7 @@ namespace BorrowGravity.Chapter2
 
         void Update()
         {
-            bool playing = Playing && !StageManagerMissionShowing();
+            bool playing = Playing && !StageManagerMissionShowing() && (Ch2Station.Instance == null || Ch2Station.Instance.FirstPersonActive);
             bool touch = Application.isMobilePlatform || Touchscreen.current != null && Mouse.current == null;
 
             // cursor: locked while playing on a computer, free in menus / pause
@@ -75,12 +86,35 @@ namespace BorrowGravity.Chapter2
         void LateUpdate()
         {
             if (player == null) return;
+            var station = Ch2Station.Instance;
+            bool cinematic = station != null && station.CinematicActive;
+            if (viewmodel != null && viewmodel.gameObject.activeSelf == cinematic)
+                viewmodel.gameObject.SetActive(!cinematic);
+            if (cinematic && station.TryGetCinematicPose(out var cameraPosition, out var cameraRotation))
+            {
+                transform.SetPositionAndRotation(cameraPosition, cameraRotation);
+                return;
+            }
             smoothUp = Vector3.Slerp(smoothUp, player.Up, Time.deltaTime * 8f);
-            recoilPitch = Mathf.MoveTowards(recoilPitch, 0f, Time.deltaTime * 18f);
+            float dt = Time.deltaTime;
+            recoilPitch = Mathf.Lerp(recoilPitch, 0f, 1f - Mathf.Exp(-9f * dt));
+            recoilYaw = Mathf.Lerp(recoilYaw, 0f, 1f - Mathf.Exp(-9f * dt));
+            landVel += (-landOffset * 160f - landVel * 15f) * dt;
+            landOffset += landVel * dt;
+            shake = Mathf.MoveTowards(shake, 0f, dt * 2.5f);
+
+            // subtle head bob from walking, so the world moves with your steps (the gun adds its own)
+            var rb = player.GetComponent<Rigidbody>();
+            float speed01 = rb != null && player.IsGrounded ? Mathf.Clamp01(Vector3.ProjectOnPlane(rb.linearVelocity, player.Up).magnitude / 6f) : 0f;
+            bobPhase += dt * Mathf.Lerp(1.2f, 1.95f, speed01) * Mathf.PI;
+            float bobY = -Mathf.Abs(Mathf.Sin(bobPhase)) * 0.035f * speed01;
+            float bobRoll = Mathf.Cos(bobPhase) * 0.35f * speed01;
+            Vector2 jitter = shake > 0f ? new Vector2(Mathf.PerlinNoise(Time.time * 30f, 0f) - 0.5f, Mathf.PerlinNoise(0f, Time.time * 30f) - 0.5f) * shake * 3f : Vector2.zero;
+
             Quaternion upRot = Quaternion.FromToRotation(Vector3.up, smoothUp);
             transform.SetPositionAndRotation(
-                player.transform.position + smoothUp * eyeHeight,
-                upRot * Quaternion.Euler(Mathf.Clamp(pitch - recoilPitch, minPitch, maxPitch), yaw, 0f));
+                player.transform.position + smoothUp * (eyeHeight + bobY + landOffset),
+                upRot * Quaternion.Euler(Mathf.Clamp(pitch - recoilPitch + jitter.y, minPitch, maxPitch), yaw + recoilYaw + jitter.x, bobRoll));
         }
 
         void OnDisable()

@@ -12,6 +12,8 @@ namespace BorrowGravity
     {
         public const string MenuScene = "MainMenu";
         public const string GameScene = "Game";
+        public const string ChapterTwoScene = "Chapter2_Stage2";
+        public static bool HasChapterTwo => Application.CanStreamedLevelBeLoaded(ChapterTwoScene);
         public const string IntroScene = "Intro";
         public const string OutroScene = "Outro";
         public static readonly string[] StageScenes = { "Stage1", "Stage2", "Stage3", "Stage4", "Stage5", "Stage6", "Stage7" };
@@ -67,6 +69,16 @@ namespace BorrowGravity
         {
             ShowIntro = true;
             GoTo(Mathf.Clamp(stage, 1, StageScenes.Length));
+        }
+
+        public static void StartChapterTwo()
+        {
+            if (!HasChapterTwo) return;
+            Prepare();
+            Checkpoint.ClearActive();
+            PlayerCount = 1;
+            ShowIntro = false;
+            Load(ChapterTwoScene);
         }
 
         /// <summary>New game: the opening cutscene, which then goes on to Stage 1.</summary>

@@ -1,0 +1,4 @@
+Track Sentry and Hover Skimmer use modified pickup meshes from Quaternius' Ultimate Space Kit.
+The robot assemblies, colours and Unity integration were created for Borrow Gravity.
+Source pack: https://quaternius.com/packs/ultimatespacekit.html
+Creator's pack license: CC0 1.0. https://creativecommons.org/publicdomain/zero/1.0/

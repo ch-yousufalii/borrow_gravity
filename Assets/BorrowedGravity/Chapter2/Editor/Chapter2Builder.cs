@@ -302,21 +302,10 @@ namespace BorrowGravity.Chapter2.EditorTools
                 model.transform.localScale *= 0.8f; // a touch smaller on screen than life size
                 foreach (var c in model.GetComponentsInChildren<Collider>(true)) Object.DestroyImmediate(c);
                 var rends = model.GetComponentsInChildren<Renderer>(true);
-                // gun materials: flat low-poly colours
-                foreach (var r in rends)
-                {
-                    var mats = r.sharedMaterials;
-                    for (int i = 0; i < mats.Length; i++) if (mats[i] != null) mats[i] = MakeMaterial(Clean(mats[i].name), BaseColor(mats[i]));
-                    r.sharedMaterials = mats;
-                }
-                // make the long axis the barrel (+Z); muzzle at the far end
-                Bounds b = GetBounds(rends);
-                Vector3 local = vm.transform.InverseTransformVector(b.size);
-                local = new Vector3(Mathf.Abs(local.x), Mathf.Abs(local.y), Mathf.Abs(local.z));
-                if (local.x > local.z && local.x > local.y) model.transform.localRotation = Quaternion.Euler(0f, -90f, 0f) * model.transform.localRotation;
-                // muzzle end is the thin end: compare the gun's height near each end, turn it round if needed
-                float thinFront = EndHeight(model.transform, vm.transform, true), thinBack = EndHeight(model.transform, vm.transform, false);
-                if (thinBack < thinFront) model.transform.localRotation = Quaternion.Euler(0f, 180f, 0f) * model.transform.localRotation;
+                // AUG.fbx is exported from Blender-Work/Guns/CharacterGun/source/aug a4.blend with its own
+                // materials; its muzzle points to the model's -Z, so turn it round to face the camera's forward.
+                model.transform.localRotation = Quaternion.Euler(0f, 180f, 0f) * model.transform.localRotation;
+                Bounds b;
                 b = GetBounds(rends);
                 Vector3 c0 = vm.transform.InverseTransformPoint(b.center);
                 model.transform.localPosition -= c0; // centre the gun on the viewmodel pivot
@@ -362,9 +351,10 @@ namespace BorrowGravity.Chapter2.EditorTools
         static void BuildSystems(PlayerController player)
         {
             var sys = new GameObject("GameSystems");
-            sys.AddComponent<Ch2SoloMode>(); // single-player: one astronaut, full-screen HUD and controls
-            // Chapter 1 stage systems: StageManager (pause on Esc/P, C = camera view, hold R = checkpoint),
-            // GameUI (HUD + camera/pause buttons) and VirtualControls (mouse look, phone joystick and drag-to-look)
+            sys.AddComponent<Ch2SoloMode>().cinematicRocket = AssetDatabase.LoadAssetAtPath<GameObject>(
+                "Assets/Art/BorrowedGravity/Prefabs/Stage1/Spaceship.prefab");
+            // The station controller uses the shared pause menu and movement input.
+            // R reloads the blaster; hold Backspace for the shared checkpoint reset.
             var sm = sys.AddComponent<StageManager>();
             sm.stageNumber = 1;
             sm.stageTitle = "CHAPTER 2 — STAGE 2: THE STATION";
